@@ -87,6 +87,7 @@ const ACT={
   confirmExitPlate:async id=>{const s=await api(`/sessions/${id}`);const norm=p=>(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(s.status!=='PENDING_REVIEW'||!norm(s.exit_ocr_plate)||norm(s.entry_plate)!==norm(s.exit_ocr_plate))throw new Error('Biển ra không còn khớp; cần duyệt thủ công.');await api(`/sessions/${id}/resolve-plate`,{method:'PATCH',body:{approved:true,note:'Nhân viên đã đối chiếu ảnh và xác nhận biển ra khớp',actual_exit_plate:s.exit_ocr_plate}});return 'Đã xác nhận biển ra.'},
   cmd:(g,a)=>{const id=$('#dev')?.value;if(!id)throw new Error('Chưa chọn thiết bị.');const reason=prompt('Lý do thao tác trực tiếp:');if(!reason)throw new Error('Cần nhập lý do.');return api(`/devices/${id}/commands`,{method:'POST',body:{gate_id:g,action:a,reason}}).then(c=>'Đã gửi lệnh '+a+' ('+c.id+').')},
   devStatus:(id,s)=>api(`/devices/${id}/status`,{method:'PATCH',body:{status:s}}).then(()=>'Đã đổi trạng thái vòng đời.'),
+  comp:(code,on)=>api('/components/'+code,{method:'PATCH',body:{enabled:on}}).then(()=>on?'Đã bật thiết bị.':'Đã tắt thiết bị.'),
   mkDev:d=>api('/devices',{method:'POST',body:d}).then(x=>'Đã đăng ký thiết bị. Token: '+x.auth_token),
   alert:(id,s)=>api(`/alerts/${id}/resolve`,{method:'PATCH',body:{status:s}}).then(()=>'Đã cập nhật cảnh báo.')
 };
@@ -254,11 +255,16 @@ async function pParking(tab){
   return `<form class="f" onsubmit="event.preventDefault();Q.q=this.q.value;Q.st=this.st.value;render()"><label>Tìm kiếm<input name="q" value="${esc(Q.q==='—'?'':Q.q)}" placeholder="Mã phiên, thẻ, biển số"></label><label>Trạng thái<select name="st">${[['','Tất cả'],['ENTRY_PENDING','Chờ vào'],['ENTRY_ACKED_WAITING_PASS','Chờ xe qua cổng vào'],['ACTIVE','Đang gửi'],['PENDING_REVIEW','Chờ duyệt'],['EXIT_READY','Chờ thu phí'],['PAID_WAITING_EXIT','Chờ ACK ra'],['EXIT_ACKED_WAITING_PASS','Chờ xe qua cổng ra'],['COMPLETED','Hoàn tất'],['CANCELLED','Đã hủy']].map(o=>`<option value="${o[0]}"${Q.st===o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></label><button>Lọc</button></form>`+
   tbl(['Phiên','Mã thẻ','Giờ vào','Giờ ra','Biển vào','Biển ra','Thời lượng','Phí','Thanh toán','Trạng thái'],ss.map(s=>tr([esc(s.session_code),esc(s.card_uid),dt(s.entry_time),dt(s.exit_time),esc(s.entry_plate),esc(s.exit_plate),dur(s.entry_time,s.exit_time),vnd(s.fee_amount),s.is_paid?'<span class="b ok">Đã thanh toán</span>':'<span class="b warn">Chưa thanh toán</span>',bd(s.status)])))}
 
-async function pDevices(){const dv=await api('/devices?limit=100');
+const COMPONENT_ORDER=['RFID_IN','RFID_OUT','SERVO_IN','SERVO_OUT','SRF05','LCD','BUZZER','WEBCAM'];
+async function pDevices(){const [dv,parts]=await Promise.all([api('/devices?limit=100'),api('/components')]);
   const opt=d=>['REGISTERED','ACTIVATED','MAINTENANCE','SUSPENDED','DECOMMISSIONED'].map(s=>`<option value="${s}"${s===d.status?' selected':''}>${ST[s][0]}</option>`).join('');
+  const ordered=COMPONENT_ORDER.map(code=>parts.find(p=>p.code===code)).filter(Boolean);
+  const state=p=>p.enabled?'<span class="b ok">Đang dùng</span>':'<span class="b mute">Đang tắt</span>';
+  const toggle=p=>AD()?`<button class="sm sec" onclick="C('comp','${esc(p.code)}',${!p.enabled})">${p.enabled?'Tắt':'Bật'}</button>`:state(p);
   return (AD()?`<form class="f" onsubmit="F(event,'mkDev')"><label>Mã node ESP32<input name="id" required minlength="3"></label><label>Tên thiết bị<input name="name" required></label><label>Vị trí (site)<input name="site_id" value="PTIT_ZONE_1"></label><button class="go">Đăng ký thiết bị</button></form>`:'')+
   tbl(['Mã node','Loại / tên','Vị trí','Kết nối','Liên lạc gần nhất','Vòng đời','Phần cứng','Firmware','Cấu hình hiện tại'],dv.map(d=>{const c=d.config;
-    return tr([esc(d.id),esc(d.name),esc(d.site_id),onl(d.is_online)+`<br><small class="mt">${esc(d.ip_address)}</small>`,dt(d.last_heartbeat_at),AD()&&d.status!=='DECOMMISSIONED'?`<select onchange="C('devStatus','${esc(d.id)}',this.value)">${opt(d)}</select>`:bd(d.status),esc(d.hw_version),esc(d.fw_version),c?`v${c.version}: ngưỡng ${c.distance_threshold_cm}cm, nhịp tim ${c.heartbeat_interval_sec}s, còi ${c.buzzer_enabled?'bật':'tắt'}`:'—'])}))}
+    return tr([esc(d.id),esc(d.name),esc(d.site_id),onl(d.is_online)+`<br><small class="mt">${esc(d.ip_address)}</small>`,dt(d.last_heartbeat_at),AD()&&d.status!=='DECOMMISSIONED'?`<select onchange="C('devStatus','${esc(d.id)}',this.value)">${opt(d)}</select>`:bd(d.status),esc(d.hw_version),esc(d.fw_version),c?`v${c.version}: ngưỡng ${c.distance_threshold_cm}cm, nhịp tim ${c.heartbeat_interval_sec}s, còi ${c.buzzer_enabled?'bật':'tắt'}, lcd ${c.lcd_enabled===false?'tắt':'bật'}`:'—'])}))+
+  '<h3>Thiết bị trong hệ thống</h3>'+tbl(['Thiết bị','Loại','Vai trò','Vị trí','Kết nối','Trạng thái'],ordered.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.kind)}</td><td class="wrap">${esc(p.role)}</td><td>${esc(p.place)}</td><td class="wrap">${esc(p.connection)}</td><td>${toggle(p)}</td></tr>`))}
 
 const spark=a=>{if(a.length<2)return'<span class="mt">Đang thu thập…</span>';const mx=Math.max(...a,20),w=300,h=60;return `<svg class="sp" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${a.map((v,i)=>`${(i/(a.length-1)*w).toFixed(1)},${(h-v/mx*h).toFixed(1)}`).join(' ')}"/></svg>`};
 async function dataLive(){const sl=await api('/slots');

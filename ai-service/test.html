@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Test AI service</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; background: #f4f5f7; }
+    label { display: block; margin: 8px 0; }
+    input, select, button { font: inherit; }
+    .row { display: flex; gap: 16px; align-items: flex-start; }
+    img { width: 480px; background: #111; }
+    pre { white-space: pre-wrap; background: #fff; padding: 12px; }
+    .plate { font-size: 28px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Test đọc biển số</h1>
+  <label>Khóa API <input id="key" size="48"></label>
+  <label>Làn
+    <select id="lane"><option>IN</option><option>OUT</option></select>
+  </label>
+  <button id="shot" type="button">Chụp và đọc biển</button>
+  <p id="msg"></p>
+  <div class="row">
+    <img id="live" alt="Khung hình hiện tại">
+    <div>
+      <div class="plate" id="plate">—</div>
+      <div id="meta"></div>
+      <img id="shot-img" alt="Ảnh vừa chụp" hidden>
+    </div>
+  </div>
+  <pre id="raw"></pre>
+  <script>
+    const keyInput = document.querySelector('#key');
+    keyInput.value = sessionStorage.getItem('alpr-key') || '';
+    keyInput.addEventListener('change', () => sessionStorage.setItem('alpr-key', keyInput.value.trim()));
+    const headers = () => ({ 'X-API-Key': keyInput.value.trim() });
+
+    async function refresh() {
+      if (!keyInput.value.trim()) return;
+      const lane = document.querySelector('#lane').value;
+      const response = await fetch('/preview?lane=' + lane, { headers: headers(), cache: 'no-store' });
+      if (!response.ok) return;
+      const url = URL.createObjectURL(await response.blob());
+      const img = document.querySelector('#live');
+      const old = img.src;
+      img.src = url;
+      if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+    }
+    setInterval(refresh, 700);
+    refresh();
+
+    document.querySelector('#shot').onclick = async () => {
+      const msg = document.querySelector('#msg');
+      msg.textContent = 'Đang chụp và đọc…';
+      const body = {
+        request_id: 'test_' + Date.now(),
+        lane: document.querySelector('#lane').value
+      };
+      const response = await fetch('/capture', {
+        method: 'POST',
+        headers: { ...headers(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const result = await response.json().catch(() => ({}));
+      document.querySelector('#raw').textContent = JSON.stringify(result, null, 2);
+      if (!response.ok) {
+        msg.textContent = result.detail || 'Lỗi HTTP ' + response.status;
+        return;
+      }
+      document.querySelector('#plate').textContent = result.plate_number || 'Không đọc được biển';
+      document.querySelector('#meta').textContent =
+        'status: ' + result.status + ' · confidence: ' + (result.confidence ?? '—')
+        + ' · needs_confirmation: ' + result.needs_confirmation;
+      msg.textContent = 'Đã xử lý xong.';
+      if (result.image_id) {
+        const image = await fetch('/images/' + result.image_id, { headers: headers() });
+        const shot = document.querySelector('#shot-img');
+        shot.src = URL.createObjectURL(await image.blob());
+        shot.hidden = false;
+      }
+    };
+  </script>
+</body>
+</html>

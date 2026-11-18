@@ -30,7 +30,22 @@ class DeviceConfig(Base):
     servo_open_time_sec = Column(Integer, nullable=False, default=10)
     heartbeat_interval_sec = Column(Integer, nullable=False, default=10)
     buzzer_enabled = Column(Boolean, nullable=False, default=True)
+    lcd_enabled = Column(Boolean, nullable=False, default=True)
     version = Column(Integer, nullable=False, default=1)
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 
     device = relationship("Device", back_populates="config")
+
+
+class DeviceComponent(Base):
+    __tablename__ = "device_components"
+
+    code = Column(String(32), primary_key=True)
+    device_id = Column(String(50), ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(100), nullable=False)
+    kind = Column(String(50), nullable=False)
+    role = Column(String(150), nullable=False)
+    place = Column(String(50), nullable=False)
+    connection = Column(String(255), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())

@@ -28,6 +28,16 @@ INSERT INTO `devices` (`id`, `name`, `site_id`, `auth_token`, `status`, `is_onli
 INSERT INTO `device_configs` (`device_id`, `distance_threshold_cm`, `servo_open_time_sec`, `heartbeat_interval_sec`, `buzzer_enabled`, `version`) VALUES
 ('ESP32_GATE_01', 15.00, 10, 10, 1, 1);
 
+INSERT INTO `device_components` (`code`, `device_id`, `name`, `kind`, `role`, `place`, `connection`, `enabled`) VALUES
+('RFID_IN', 'ESP32_GATE_01', 'MFRC522 cổng vào', 'Đầu đọc thẻ', 'Đọc thẻ khi xe vào', 'PTIT_ZONE_1', 'SPI, CS GPIO5, RST GPIO16, SCK GPIO18, MOSI GPIO23, MISO GPIO19', 1),
+('RFID_OUT', 'ESP32_GATE_01', 'MFRC522 cổng ra', 'Đầu đọc thẻ', 'Đọc thẻ khi xe ra', 'PTIT_ZONE_1', 'SPI, CS GPIO27, RST GPIO32, chung SCK GPIO18, MOSI GPIO23, MISO GPIO19', 1),
+('SERVO_IN', 'ESP32_GATE_01', 'Servo cổng vào', 'Cơ cấu cổng', 'Mở và đóng cổng vào', 'PTIT_ZONE_1', 'GPIO25, PWM 50 Hz', 1),
+('SERVO_OUT', 'ESP32_GATE_01', 'Servo cổng ra', 'Cơ cấu cổng', 'Mở và đóng cổng ra', 'PTIT_ZONE_1', 'GPIO26, PWM 50 Hz', 1),
+('SRF05', 'ESP32_GATE_01', 'HY-SRF05', 'Cảm biến', 'Đo khoảng cách ô SLOT_A1', 'PTIT_ZONE_1', 'Trig GPIO13, Echo GPIO14', 1),
+('LCD', 'ESP32_GATE_01', 'LCD 16x2', 'Màn hình', 'Hiện phản hồi cho người lái', 'PTIT_ZONE_1', 'I2C SDA GPIO21, SCL GPIO22, địa chỉ 0x27', 1),
+('BUZZER', 'ESP32_GATE_01', 'Còi', 'Cảnh báo', 'Kêu khi cần chú ý', 'PTIT_ZONE_1', 'GPIO17', 1),
+('WEBCAM', NULL, 'Webcam', 'Camera', 'Đọc biển số làn vào và làn ra', 'Máy chủ AI', 'Chỉ số camera 0, cổng 8001', 1);
+
 INSERT INTO `slots` (`id`, `name`, `site_id`, `device_id`, `status`, `last_distance_cm`) VALUES
 ('SLOT_A1', 'Ô đỗ Ô tô Số 1 (Làn chính)', 'PTIT_ZONE_1', 'ESP32_GATE_01', 'EMPTY', 50.00);
 

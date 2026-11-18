@@ -294,6 +294,7 @@ def update_device_config(
         "servoOpenTimeSec": config.servo_open_time_sec,
         "heartbeatIntervalSec": config.heartbeat_interval_sec,
         "buzzerEnabled": config.buzzer_enabled,
+        "lcdEnabled": config.lcd_enabled,
         "updatedAt": datetime.now().isoformat(),
     }
     publish_error = None
@@ -363,6 +364,7 @@ def resend_device_config(
         "servoOpenTimeSec": config.servo_open_time_sec,
         "heartbeatIntervalSec": config.heartbeat_interval_sec,
         "buzzerEnabled": config.buzzer_enabled,
+        "lcdEnabled": config.lcd_enabled,
         "updatedAt": datetime.now().isoformat(),
     }
     try:

@@ -16,7 +16,7 @@ from app.models.enums import (
 )
 from app.models.base import Base, TimestampMixin
 from app.models.user import User
-from app.models.device import Device, DeviceConfig
+from app.models.device import Device, DeviceConfig, DeviceComponent
 from app.models.slot import Slot
 from app.models.card import Card
 from app.models.tariff import Tariff
@@ -47,6 +47,7 @@ __all__ = [
     "User",
     "Device",
     "DeviceConfig",
+    "DeviceComponent",
     "Slot",
     "Card",
     "Tariff",

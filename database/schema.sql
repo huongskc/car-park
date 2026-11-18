@@ -6,6 +6,7 @@ USE `smart_parking_db`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS `device_components`;
 DROP TABLE IF EXISTS `users`;
 CREATE TABLE `users` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -48,9 +49,25 @@ CREATE TABLE `device_configs` (
     `servo_open_time_sec` INT NOT NULL DEFAULT 10,
     `heartbeat_interval_sec` INT NOT NULL DEFAULT 10,
     `buzzer_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+    `lcd_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
     `version` INT NOT NULL DEFAULT 1,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_configs_device` FOREIGN KEY (`device_id`) REFERENCES `devices`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `device_components`;
+CREATE TABLE `device_components` (
+    `code` VARCHAR(32) PRIMARY KEY,
+    `device_id` VARCHAR(50) NULL,
+    `name` VARCHAR(100) NOT NULL,
+    `kind` VARCHAR(50) NOT NULL,
+    `role` VARCHAR(150) NOT NULL,
+    `place` VARCHAR(50) NOT NULL,
+    `connection` VARCHAR(255) NOT NULL,
+    `enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_components_device` (`device_id`),
+    CONSTRAINT `fk_components_device` FOREIGN KEY (`device_id`) REFERENCES `devices`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `slots`;

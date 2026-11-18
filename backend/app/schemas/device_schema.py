@@ -36,6 +36,7 @@ class DeviceConfigOut(BaseModel):
     servo_open_time_sec: int
     heartbeat_interval_sec: int
     buzzer_enabled: bool
+    lcd_enabled: bool = True
     version: int
     updated_at: datetime
 

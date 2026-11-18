@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.enums import UserRole, DeviceStatus, CommandAction, CommandStatus
+from app.models.enums import UserRole, DeviceStatus, CommandAction, CommandStatus, GateId
 from app.models.device import Device
 from app.models.command import Command
 from app.models.audit import AuditLog
@@ -98,6 +98,16 @@ class CommandService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Thiết bị '{device_id}' đang ngoại tuyến (Offline), không thể tiếp nhận lệnh điều khiển thời gian thực.",
             )
+
+        if payload.action in (CommandAction.OPEN, CommandAction.CLOSE, CommandAction.HOLD_OPEN, CommandAction.RESUME_AUTO):
+            from app.services.component_service import component_enabled
+            servo = "SERVO_IN" if payload.gate_id == GateId.GATE_IN else "SERVO_OUT"
+            if not component_enabled(db, servo):
+                which = "vào" if servo == "SERVO_IN" else "ra"
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Servo cổng {which} đang tắt.",
+                )
 
         # 4. Khởi tạo bản ghi Command mới
         command_id = f"cmd_{secrets.token_hex(8)}"

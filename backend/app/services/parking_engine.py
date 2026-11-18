@@ -14,6 +14,15 @@ logger = logging.getLogger(__name__)
 
 class ParkingEngine:
     def _call_alpr_capture(self, lane: str, session_id: str | None = None, on_snapshot=None):
+        from app.database import SessionLocal
+        from app.services.component_service import component_enabled
+        db = SessionLocal()
+        try:
+            if not component_enabled(db, "WEBCAM"):
+                logger.info("ALPR %s bỏ qua vì webcam đang tắt", lane)
+                return None
+        finally:
+            db.close()
         try:
             async def run():
                 payload = CaptureRequest(lane=lane, session_id=session_id)
