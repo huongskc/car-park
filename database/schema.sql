@@ -76,12 +76,14 @@ CREATE TABLE `slots` (
     `name` VARCHAR(50) NOT NULL,
     `site_id` VARCHAR(50) NOT NULL DEFAULT 'PTIT_ZONE_1',
     `device_id` VARCHAR(50) NULL,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `status` ENUM('EMPTY', 'OCCUPIED', 'RESERVED', 'MAINTENANCE', 'UNKNOWN') NOT NULL DEFAULT 'EMPTY',
     `last_distance_cm` DECIMAL(5,2) NULL,
     `last_valid_sample_at` DATETIME(6) NULL,
     `last_updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_slots_status` (`status`),
     INDEX `idx_slots_site` (`site_id`),
+    UNIQUE KEY `uq_slots_device` (`device_id`),
     CONSTRAINT `fk_slots_device` FOREIGN KEY (`device_id`) REFERENCES `devices`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

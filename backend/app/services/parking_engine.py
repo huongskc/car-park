@@ -77,6 +77,7 @@ class ParkingEngine:
                 ).exists()
                 has_empty = db.query(Slot.id).filter(
                     Slot.site_id == device.site_id,
+                    Slot.is_active.is_(True),
                     Slot.status == SlotStatus.EMPTY,
                     ~occupied_by_session
                 ).first()

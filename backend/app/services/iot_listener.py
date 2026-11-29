@@ -342,28 +342,24 @@ class IoTListener:
                 except Exception:
                     pass
 
-            # Kiểm tra ô đỗ và quyền sở hữu thiết bị (Slot Ownership Check)
-            slot = db.query(Slot).filter(Slot.id == slot_id).with_for_update().first()
+            # Một cảm biến chỉ đo ô đang được cấp. Firmware có thể vẫn gửi mã ô cũ.
+            slot = (
+                db.query(Slot)
+                .filter(Slot.device_id == device.id, Slot.is_active.is_(True))
+                .order_by(Slot.id.asc())
+                .with_for_update()
+                .first()
+            )
             if not slot:
-                logger.warning(f"[IoT Listener] Không tìm thấy ô đỗ '{slot_id}' trong CSDL.")
+                logger.warning("[IoT Listener] Thiết bị '%s' chưa được cấp cho ô đỗ nào.", device.id)
                 return
-
-            if not slot.device_id or slot.device_id != device.id:
-                alert_msg = (
-                    f"Thiết bị '{device.id}' gửi telemetry cho ô đỗ '{slot.id}' "
-                    f"nhưng ô này do thiết bị '{slot.device_id or 'Chưa gán'}' quản lý."
+            reported = str(slot_id)
+            if reported != slot.id:
+                logger.info(
+                    "[IoT Listener] Mẫu của '%s' ghi vào ô đang giữ cảm biến '%s' (bản tin ghi '%s').",
+                    device.id, slot.id, reported,
                 )
-                alert = Alert(
-                    alert_type=AlertType.SYSTEM_ERROR,
-                    severity=AlertSeverity.WARNING,
-                    message=alert_msg,
-                    device_id=device.id,
-                    status=AlertStatus.NEW,
-                )
-                db.add(alert)
-                db.commit()
-                logger.warning(f"[IoT Listener] {alert_msg}")
-                return
+            slot_id = slot.id
 
             latest = (db.query(TelemetryLog).filter(TelemetryLog.slot_id == slot.id)
                       .order_by(TelemetryLog.id.desc()).first())
@@ -506,7 +502,9 @@ class IoTListener:
             from app.services.component_service import component_enabled
             sensor_off = not component_enabled(db, "SRF05")
             parent = db.query(DeviceComponent).filter_by(code="SRF05").first() if sensor_off else None
-            stale = (db.query(Slot).filter(Slot.status != SlotStatus.MAINTENANCE,
+            stale = (db.query(Slot).filter(Slot.is_active.is_(True),
+                                            Slot.device_id.isnot(None),
+                                            Slot.status != SlotStatus.MAINTENANCE,
                                             Slot.status != SlotStatus.UNKNOWN,
                                             (Slot.last_valid_sample_at.is_(None) |
                                              (Slot.last_valid_sample_at < datetime.now() - timedelta(seconds=timeout_seconds))))

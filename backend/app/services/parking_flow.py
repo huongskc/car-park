@@ -89,6 +89,7 @@ def create_entry(db: Session, device_id: str, card_uid: str, plate: str | None,
         ParkingSession.status.in_(OPEN_STATES),
     ).exists()
     has_empty = db.query(Slot.id).filter(Slot.site_id == device.site_id,
+                                         Slot.is_active.is_(True),
                                          Slot.status == SlotStatus.EMPTY,
                                          ~occupied_by_session).first()
     if not has_empty:
@@ -106,6 +107,7 @@ def create_entry(db: Session, device_id: str, card_uid: str, plate: str | None,
 
     # Always reserve a slot immediately so lot capacity is guaranteed
     slot = (db.query(Slot).filter(Slot.site_id == device.site_id,
+                                  Slot.is_active.is_(True),
                                   Slot.status == SlotStatus.EMPTY,
                                   ~occupied_by_session)
             .order_by(Slot.id).with_for_update(skip_locked=True).first())
@@ -160,6 +162,7 @@ def confirm_entry_plate(db: Session, session_id: int, plate: str, user=None,
             ParkingSession.status.in_(OPEN_STATES),
         ).exists()
         slot = (db.query(Slot).filter(Slot.site_id == site_id,
+                                      Slot.is_active.is_(True),
                                       Slot.status == SlotStatus.EMPTY,
                                       ~occupied_by_session)
                 .order_by(Slot.id).with_for_update(skip_locked=True).first())
