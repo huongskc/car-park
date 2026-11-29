@@ -75,6 +75,10 @@ const ACT={
   retryGate:id=>api(`/sessions/${id}/retry-gate`,{method:'POST'}).then(()=>'Đã thử gửi lại lệnh mở cổng.'),
   cancelEntry:(id,occupied)=>{const reason=prompt('Lý do hủy lượt vào:');if(!reason)throw new Error('Cần nhập lý do.');const confirmed_departure=occupied?confirm('Cảm biến đang báo có xe. Bạn đã kiểm tra thực tế và xác nhận xe đã rời?'):false;if(occupied&&!confirmed_departure)throw new Error('Chưa xác nhận xe đã rời.');return api(`/sessions/${id}/cancel-entry`,{method:'POST',body:{reason,confirmed_departure}}).then(()=>'Đã hủy lượt vào. Ô chỉ được cấp lại khi xác nhận trống.')},
   slotStatus:id=>{const status=prompt('Trạng thái sau khi kiểm tra ô (EMPTY, OCCUPIED, RESERVED, MAINTENANCE):');if(!status)throw new Error('Chưa chọn trạng thái.');const reason=prompt('Lý do và kết quả kiểm tra thực tế:');if(!reason)throw new Error('Cần ghi lý do.');return api(`/slots/${encodeURIComponent(id)}/status`,{method:'PATCH',body:{status:status.trim().toUpperCase(),reason}}).then(()=>'Đã cập nhật ô và ghi audit.')},
+  mkSlot:d=>api('/slots',{method:'POST',body:{id:d.id.trim(),name:d.name.trim()}}).then(s=>`Đã thêm ô ${s.id}.`),
+  delSlot:id=>{if(!confirm(`Xóa hoặc ngừng dùng ô ${id}?`))throw new Error('Chưa xác nhận.');return api(`/slots/${encodeURIComponent(id)}`,{method:'DELETE'}).then(r=>r.retired?'Đã ngừng dùng ô. Lịch sử lượt gửi được giữ.':'Đã xóa ô.')},
+  releaseSensor:id=>{if(!confirm(`Thu hồi cảm biến khỏi ô ${id}?`))throw new Error('Chưa xác nhận.');return api(`/slots/${encodeURIComponent(id)}/sensor`,{method:'DELETE'}).then(()=>`Đã thu hồi cảm biến khỏi ${id}.`)},
+  assignSensor:async id=>{const [slots,parts]=await Promise.all([api('/slots'),api('/components')]);const held=new Map(slots.filter(s=>s.device_id).map(s=>[s.device_id,s.id]));const sensors=parts.filter(p=>p.kind==='Cảm biến').map(p=>({...p,slotId:held.get(p.device_id)||''}));if(!sensors.length)throw new Error('Hệ thống chưa có cảm biến.');const chosen=await chooseSensor(id,sensors);await api(`/slots/${encodeURIComponent(id)}/sensor`,{method:'POST',body:{device_id:chosen.device_id,component_code:chosen.code}});return `Đã cấp ${chosen.name} cho ${id}.`;},
   updateProfile:d=>api('/auth/me',{method:'PATCH',body:{full_name:d.full_name,email:nul(d.email)}}).then(u=>{S.full_name=u.full_name;localStorage.setItem('sess',JSON.stringify(S));return'Đã cập nhật hồ sơ.'}),
   changePassword:d=>api('/auth/me/change-password',{method:'POST',body:d}).then(()=>'Đã đổi mật khẩu.'),
   confirmEntry:id=>api(`/sessions/${id}/confirm-entry`,{method:'POST',body:{confirmed_passage:true}}).then(()=>'Đã xác nhận xe vào.'),
@@ -87,6 +91,7 @@ const ACT={
   confirmExitPlate:async id=>{const s=await api(`/sessions/${id}`);const norm=p=>(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(s.status!=='PENDING_REVIEW'||!norm(s.exit_ocr_plate)||norm(s.entry_plate)!==norm(s.exit_ocr_plate))throw new Error('Biển ra không còn khớp; cần duyệt thủ công.');await api(`/sessions/${id}/resolve-plate`,{method:'PATCH',body:{approved:true,note:'Nhân viên đã đối chiếu ảnh và xác nhận biển ra khớp',actual_exit_plate:s.exit_ocr_plate}});return 'Đã xác nhận biển ra.'},
   cmd:(g,a)=>{const id=$('#dev')?.value;if(!id)throw new Error('Chưa chọn thiết bị.');const reason=prompt('Lý do thao tác trực tiếp:');if(!reason)throw new Error('Cần nhập lý do.');return api(`/devices/${id}/commands`,{method:'POST',body:{gate_id:g,action:a,reason}}).then(c=>'Đã gửi lệnh '+a+' ('+c.id+').')},
   devStatus:(id,s)=>api(`/devices/${id}/status`,{method:'PATCH',body:{status:s}}).then(()=>'Đã đổi trạng thái vòng đời.'),
+  comp:(code,on)=>api('/components/'+code,{method:'PATCH',body:{enabled:on}}).then(()=>on?'Đã bật thiết bị.':'Đã tắt thiết bị.'),
   mkDev:d=>api('/devices',{method:'POST',body:d}).then(x=>'Đã đăng ký thiết bị. Token: '+x.auth_token),
   alert:(id,s)=>api(`/alerts/${id}/resolve`,{method:'PATCH',body:{status:s}}).then(()=>'Đã cập nhật cảnh báo.')
 };
@@ -254,14 +259,20 @@ async function pParking(tab){
   return `<form class="f" onsubmit="event.preventDefault();Q.q=this.q.value;Q.st=this.st.value;render()"><label>Tìm kiếm<input name="q" value="${esc(Q.q==='—'?'':Q.q)}" placeholder="Mã phiên, thẻ, biển số"></label><label>Trạng thái<select name="st">${[['','Tất cả'],['ENTRY_PENDING','Chờ vào'],['ENTRY_ACKED_WAITING_PASS','Chờ xe qua cổng vào'],['ACTIVE','Đang gửi'],['PENDING_REVIEW','Chờ duyệt'],['EXIT_READY','Chờ thu phí'],['PAID_WAITING_EXIT','Chờ ACK ra'],['EXIT_ACKED_WAITING_PASS','Chờ xe qua cổng ra'],['COMPLETED','Hoàn tất'],['CANCELLED','Đã hủy']].map(o=>`<option value="${o[0]}"${Q.st===o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></label><button>Lọc</button></form>`+
   tbl(['Phiên','Mã thẻ','Giờ vào','Giờ ra','Biển vào','Biển ra','Thời lượng','Phí','Thanh toán','Trạng thái'],ss.map(s=>tr([esc(s.session_code),esc(s.card_uid),dt(s.entry_time),dt(s.exit_time),esc(s.entry_plate),esc(s.exit_plate),dur(s.entry_time,s.exit_time),vnd(s.fee_amount),s.is_paid?'<span class="b ok">Đã thanh toán</span>':'<span class="b warn">Chưa thanh toán</span>',bd(s.status)])))}
 
-async function pDevices(){const dv=await api('/devices?limit=100');
+const COMPONENT_ORDER=['RFID_IN','RFID_OUT','SERVO_IN','SERVO_OUT','SRF05','LCD','BUZZER','WEBCAM'];
+async function pDevices(){const [dv,parts]=await Promise.all([api('/devices?limit=100'),api('/components')]);
   const opt=d=>['REGISTERED','ACTIVATED','MAINTENANCE','SUSPENDED','DECOMMISSIONED'].map(s=>`<option value="${s}"${s===d.status?' selected':''}>${ST[s][0]}</option>`).join('');
+  const ordered=COMPONENT_ORDER.map(code=>parts.find(p=>p.code===code)).filter(Boolean);
+  const state=p=>p.enabled?'<span class="b ok">Đang dùng</span>':'<span class="b mute">Đang tắt</span>';
+  const toggle=p=>AD()?`<button class="sm sec" onclick="C('comp','${esc(p.code)}',${!p.enabled})">${p.enabled?'Tắt':'Bật'}</button>`:state(p);
   return (AD()?`<form class="f" onsubmit="F(event,'mkDev')"><label>Mã node ESP32<input name="id" required minlength="3"></label><label>Tên thiết bị<input name="name" required></label><label>Vị trí (site)<input name="site_id" value="PTIT_ZONE_1"></label><button class="go">Đăng ký thiết bị</button></form>`:'')+
   tbl(['Mã node','Loại / tên','Vị trí','Kết nối','Liên lạc gần nhất','Vòng đời','Phần cứng','Firmware','Cấu hình hiện tại'],dv.map(d=>{const c=d.config;
-    return tr([esc(d.id),esc(d.name),esc(d.site_id),onl(d.is_online)+`<br><small class="mt">${esc(d.ip_address)}</small>`,dt(d.last_heartbeat_at),AD()&&d.status!=='DECOMMISSIONED'?`<select onchange="C('devStatus','${esc(d.id)}',this.value)">${opt(d)}</select>`:bd(d.status),esc(d.hw_version),esc(d.fw_version),c?`v${c.version}: ngưỡng ${c.distance_threshold_cm}cm, nhịp tim ${c.heartbeat_interval_sec}s, còi ${c.buzzer_enabled?'bật':'tắt'}`:'—'])}))}
+    return tr([esc(d.id),esc(d.name),esc(d.site_id),onl(d.is_online)+`<br><small class="mt">${esc(d.ip_address)}</small>`,dt(d.last_heartbeat_at),AD()&&d.status!=='DECOMMISSIONED'?`<select onchange="C('devStatus','${esc(d.id)}',this.value)">${opt(d)}</select>`:bd(d.status),esc(d.hw_version),esc(d.fw_version),c?`v${c.version}: ngưỡng ${c.distance_threshold_cm}cm, nhịp tim ${c.heartbeat_interval_sec}s, còi ${c.buzzer_enabled?'bật':'tắt'}, lcd ${c.lcd_enabled===false?'tắt':'bật'}`:'—'])}))+
+  '<h3>Thiết bị trong hệ thống</h3>'+tbl(['Thiết bị','Loại','Vai trò','Vị trí','Kết nối','Trạng thái'],ordered.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.kind)}</td><td class="wrap">${esc(p.role)}</td><td>${esc(p.place)}</td><td class="wrap">${esc(p.connection)}</td><td>${toggle(p)}</td></tr>`))}
 
+function chooseSensor(slotId,sensors){return new Promise((resolve,reject)=>{const old=$('#sensor-pick');if(old)old.remove();const box=document.createElement('div');box.id='sensor-pick';box.className='pick';const options=sensors.map(p=>{const where=p.slotId?`đang gắn ${p.slotId}`:(p.device_id?'chưa cấp':'chưa gắn node');const off=p.enabled===false?' · đang tắt':'';return `<option value="${esc(p.code)}"${p.slotId||!p.device_id?' disabled':''}>${esc(p.name)} · ${esc(p.device_id||'—')} · ${esc(where)}${esc(off)}</option>`}).join('');box.innerHTML=`<form class="f"><h3>Cấp cảm biến cho ${esc(slotId)}</h3><label>Cảm biến<select name="code" required><option value="" selected disabled>Chọn cảm biến</option>${options}</select></label><div><button class="go">Cấp</button> <button type="button" class="sec" id="sensor-pick-cancel">Hủy</button></div></form>`;document.body.appendChild(box);box.querySelector('#sensor-pick-cancel').onclick=()=>{box.remove();reject(new Error('Chưa chọn cảm biến.'))};box.querySelector('form').onsubmit=ev=>{ev.preventDefault();const code=new FormData(ev.target).get('code');const chosen=sensors.find(p=>p.code===code);box.remove();if(!chosen||chosen.slotId||!chosen.device_id){reject(new Error('Cảm biến này chưa sẵn sàng để cấp.'));return}resolve(chosen)}})}
 const spark=a=>{if(a.length<2)return'<span class="mt">Đang thu thập…</span>';const mx=Math.max(...a,20),w=300,h=60;return `<svg class="sp" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${a.map((v,i)=>`${(i/(a.length-1)*w).toFixed(1)},${(h-v/mx*h).toFixed(1)}`).join(' ')}"/></svg>`};
-async function dataLive(){const sl=await api('/slots');
+async function dataLive(){const [sl,parts]=await Promise.all([api('/slots'),api('/components')]);const sensorName=new Map(parts.filter(p=>p.kind==='Cảm biến'&&p.device_id).map(p=>[p.device_id,p.name]));
   await Promise.all(sl.map(async s=>{
     if(!hist[s.id]){try{const h=await api(`/slots/${s.id}/telemetry?limit=40`);hist[s.id]=h.map(x=>Number(x.distance_cm))}catch{hist[s.id]=[]}}
     const a=hist[s.id]=hist[s.id]||[];
@@ -270,7 +281,9 @@ async function dataLive(){const sl=await api('/slots');
       if(a.length>40)a.shift();
     }
   }));
-  return tbl(['Ô đỗ','Trạng thái','Khoảng cách (cm)','Cập nhật','Biểu đồ','Kiểm tra thực tế'],sl.map(s=>tr([esc(s.id),bd(s.status),s.last_distance_cm??'—',dt(s.last_updated_at),spark(hist[s.id]||[]),`<button class="sm sec" onclick="C('slotStatus','${esc(s.id)}')">Cập nhật ô</button>`])))}
+  const sensor=s=>s.device_id?`<span class="b ok">${esc(sensorName.get(s.device_id)||s.device_id)}</span>`:'<span class="b mute">Chưa gắn</span>';
+  const manage=s=>!AD()?'':s.device_id?` <button class="sm sec" onclick="C('releaseSensor','${esc(s.id)}')">Thu hồi cảm biến</button>`:` <button class="sm" onclick="C('assignSensor','${esc(s.id)}')">Cấp cảm biến</button> <button class="sm sec" onclick="C('delSlot','${esc(s.id)}')">Xóa</button>`;
+  return tbl(['Ô đỗ','Cảm biến','Trạng thái','Khoảng cách (cm)','Cập nhật','Biểu đồ','Thao tác'],sl.map(s=>tr([`${esc(s.id)}<br><small class="mt">${esc(s.name)}</small>`,sensor(s),bd(s.status),s.last_distance_cm??'—',dt(s.last_updated_at),spark(hist[s.id]||[]),`<button class="sm sec" onclick="C('slotStatus','${esc(s.id)}')">Cập nhật ô</button>${manage(s)}`])))}
 async function pMonitor(tab){
   if(tab==='alerts'){const al=await api('/alerts?limit=100');
     return tbl(['Thời gian','Loại sự cố','Mức độ','Nội dung','Thiết bị','Tình trạng','Xử lý'],al.map(a=>tr([dt(a.created_at),AT[a.alert_type],bd(a.severity),`<span style="white-space:normal">${esc(a.message)}</span>`,esc(a.device_id),bd(a.status),a.status==='RESOLVED'?'':(a.status==='NEW'?`<button class="sm sec" onclick="C('alert',${a.id},'ACKNOWLEDGED')">Tiếp nhận</button> `:'')+`<button class="sm" onclick="C('alert',${a.id},'RESOLVED')">Đã xử lý</button>`])))}
@@ -278,7 +291,8 @@ async function pMonitor(tab){
     const au=AD()?await api('/audit-logs?limit=50'):null;
     return '<h3 style="margin-top:0">Lệnh điều khiển và phản hồi</h3>'+tbl(['Gửi lúc','Thiết bị','Cổng','Lệnh','Trạng thái','Phản hồi','Người gửi (ID)'],cm.map(c=>tr([dt(c.sent_at),esc(c.device_id),c.gate_id,c.action,bd(c.status),['FAILED','EXPIRED'].includes(c.status)?esc(c.ack_reason||c.ack_status):'—',c.sent_by_user_id??'—'])))+
     (au?'<h3>Thay đổi cấu hình và thao tác người dùng</h3>'+tbl(['Thời gian','Người dùng (ID)','Thao tác','Đối tượng','Chi tiết'],au.map(a=>tr([dt(a.created_at),a.user_id??'—',esc(a.action),esc(a.resource_type+':'+(a.resource_id||'')),`<span style="white-space:normal">${esc(a.details)}</span>`]))):'')}
-  return '<div id="live"></div>'}
+  const add=AD()?`<form class="f" onsubmit="F(event,'mkSlot')"><label>Mã ô<input name="id" required minlength="3" maxlength="20" placeholder="SLOT_A2"></label><label>Tên ô<input name="name" required maxlength="50"></label><button class="go">Thêm ô đỗ</button></form>`:'';
+  return add+'<div id="live"></div>'}
 
 const PAGES={
   profile:{t:'Hồ sơ cá nhân',lv:'VIEWER',r:pProfile},

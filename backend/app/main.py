@@ -43,6 +43,7 @@ from app.routers import (
     websocket_router,
 )
 from app.routers.payments import router as payments_router
+from app.routers.components import router as components_router
 
 
 @asynccontextmanager
@@ -122,6 +123,7 @@ app.include_router(sessions_router, prefix="/api/v1")
 app.include_router(alerts_router, prefix="/api/v1")
 app.include_router(audits_router, prefix="/api/v1")
 app.include_router(devices_router, prefix="/api/v1")
+app.include_router(components_router, prefix="/api/v1")
 app.include_router(commands_router, prefix="/api/v1")
 app.include_router(alpr_router, prefix="/api/v1")
 app.include_router(tariffs_router, prefix="/api/v1")

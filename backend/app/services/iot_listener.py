@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import SessionLocal
 from app.models.enums import DeviceStatus, SlotStatus, AlertType, AlertSeverity, AlertStatus, SessionStatus
-from app.models.device import Device, DeviceConfig
+from app.models.device import Device, DeviceComponent, DeviceConfig
 from app.models.slot import Slot
 from app.models.card import Card
 from app.models.session import ParkingSession
@@ -300,6 +300,11 @@ class IoTListener:
                 return
 
             # Kiểm soát vòng đời thiết bị nghiêm ngặt (Grill-Me đã chốt)
+            from app.services.component_service import component_enabled
+            if not component_enabled(db, "SRF05"):
+                logger.info("[IoT Listener] Bỏ mẫu khoảng cách vì HY-SRF05 đang tắt")
+                return
+
             if device.status != DeviceStatus.ACTIVATED:
                 alert_msg = (
                     f"Thiết bị '{device.id}' gửi bản tin Telemetry khi chưa kích hoạt vận hành "
@@ -337,28 +342,24 @@ class IoTListener:
                 except Exception:
                     pass
 
-            # Kiểm tra ô đỗ và quyền sở hữu thiết bị (Slot Ownership Check)
-            slot = db.query(Slot).filter(Slot.id == slot_id).with_for_update().first()
+            # Một cảm biến chỉ đo ô đang được cấp. Firmware có thể vẫn gửi mã ô cũ.
+            slot = (
+                db.query(Slot)
+                .filter(Slot.device_id == device.id, Slot.is_active.is_(True))
+                .order_by(Slot.id.asc())
+                .with_for_update()
+                .first()
+            )
             if not slot:
-                logger.warning(f"[IoT Listener] Không tìm thấy ô đỗ '{slot_id}' trong CSDL.")
+                logger.warning("[IoT Listener] Thiết bị '%s' chưa được cấp cho ô đỗ nào.", device.id)
                 return
-
-            if not slot.device_id or slot.device_id != device.id:
-                alert_msg = (
-                    f"Thiết bị '{device.id}' gửi telemetry cho ô đỗ '{slot.id}' "
-                    f"nhưng ô này do thiết bị '{slot.device_id or 'Chưa gán'}' quản lý."
+            reported = str(slot_id)
+            if reported != slot.id:
+                logger.info(
+                    "[IoT Listener] Mẫu của '%s' ghi vào ô đang giữ cảm biến '%s' (bản tin ghi '%s').",
+                    device.id, slot.id, reported,
                 )
-                alert = Alert(
-                    alert_type=AlertType.SYSTEM_ERROR,
-                    severity=AlertSeverity.WARNING,
-                    message=alert_msg,
-                    device_id=device.id,
-                    status=AlertStatus.NEW,
-                )
-                db.add(alert)
-                db.commit()
-                logger.warning(f"[IoT Listener] {alert_msg}")
-                return
+            slot_id = slot.id
 
             latest = (db.query(TelemetryLog).filter(TelemetryLog.slot_id == slot.id)
                       .order_by(TelemetryLog.id.desc()).first())
@@ -498,11 +499,18 @@ class IoTListener:
     def expire_stale_slots(self, timeout_seconds: int = 30) -> int:
         db = SessionLocal()
         try:
-            stale = (db.query(Slot).filter(Slot.status != SlotStatus.MAINTENANCE,
+            from app.services.component_service import component_enabled
+            sensor_off = not component_enabled(db, "SRF05")
+            parent = db.query(DeviceComponent).filter_by(code="SRF05").first() if sensor_off else None
+            stale = (db.query(Slot).filter(Slot.is_active.is_(True),
+                                            Slot.device_id.isnot(None),
+                                            Slot.status != SlotStatus.MAINTENANCE,
                                             Slot.status != SlotStatus.UNKNOWN,
                                             (Slot.last_valid_sample_at.is_(None) |
                                              (Slot.last_valid_sample_at < datetime.now() - timedelta(seconds=timeout_seconds))))
                      .with_for_update().all())
+            if parent and parent.device_id:
+                stale = [slot for slot in stale if slot.device_id != parent.device_id]
             for slot in stale:
                 slot.status = SlotStatus.UNKNOWN
             db.commit()
@@ -572,6 +580,13 @@ class IoTListener:
                 db.add(alert)
                 db.commit()
                 logger.warning(f"[IoT Listener] {alert_msg}")
+                return
+
+            gate_name = str(gate_id).upper()
+            reader = {"GATE_IN": "RFID_IN", "ENTRY": "RFID_IN", "GATE_OUT": "RFID_OUT", "EXIT": "RFID_OUT"}.get(gate_name)
+            from app.services.component_service import component_enabled
+            if reader and not component_enabled(db, reader):
+                logger.info("[IoT Listener] Bỏ thẻ %s vì %s đang tắt", card_uid, reader)
                 return
 
             # Kiểm tra thẻ trong cơ sở dữ liệu

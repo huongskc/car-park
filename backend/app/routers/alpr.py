@@ -12,6 +12,7 @@ from app.models.session import ParkingSession
 from app.models.audit import AuditLog
 from app.schemas.alpr_schema import CaptureRequest, CaptureResult, IMAGE_ID_PATTERN
 from app.services.alpr_service import alpr_service
+from app.services.component_service import component_enabled
 from app.services.parking_flow import broadcast_session, record_entry_ocr, normalize_plate
 
 
@@ -21,14 +22,21 @@ router = APIRouter(
 )
 
 
+def _require_webcam(db: Session) -> None:
+    if not component_enabled(db, "WEBCAM"):
+        raise HTTPException(503, "Camera đang tắt.")
+
+
 @router.get("/preview")
-async def preview_lane(lane: Literal["IN", "OUT"]):
+async def preview_lane(lane: Literal["IN", "OUT"], db: Session = Depends(get_db)):
+    _require_webcam(db)
     content = await alpr_service.preview(lane)
     return Response(content, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/stream")
 async def stream_lane(lane: Literal["IN", "OUT"], db: Session = Depends(get_db)):
+    _require_webcam(db)
     db.close()  # Authorization is finished; video must not hold a DB connection.
     upstream = await alpr_service.open_stream(lane)
 
@@ -57,6 +65,7 @@ async def capture_plate(payload: CaptureRequest, db: Session = Depends(get_db)):
                {SessionStatus.ACTIVE, SessionStatus.PENDING_REVIEW})
     if obj.status not in allowed:
         raise HTTPException(409, "Phiên không ở bước chụp ảnh của làn này.")
+    _require_webcam(db)
     image_url, image_bytes = await alpr_service.snapshot(payload)
     if payload.lane == "IN":
         record_entry_ocr(db, obj.id, None, image_url)

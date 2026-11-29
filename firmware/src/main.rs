@@ -43,6 +43,7 @@ struct ParkConfig {
     servo_open_time_sec: u32,
     heartbeat_interval_sec: u32,
     buzzer_enabled: bool,
+    lcd_enabled: bool,
 }
 
 impl Default for ParkConfig {
@@ -53,6 +54,7 @@ impl Default for ParkConfig {
             servo_open_time_sec: 10,
             heartbeat_interval_sec: 10,
             buzzer_enabled: true,
+            lcd_enabled: true,
         }
     }
 }
@@ -76,6 +78,10 @@ fn parse_config(text: &str) -> Result<ParkConfig, serde_json::Error> {
         heartbeat_interval_sec: field_u32(&v, "heartbeatIntervalSec", 10),
         buzzer_enabled: v
             .get("buzzerEnabled")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(true),
+        lcd_enabled: v
+            .get("lcdEnabled")
             .and_then(|x| x.as_bool())
             .unwrap_or(true),
     })
@@ -163,12 +169,13 @@ fn main() -> Result<(), EspError> {
     let nvs = EspNvs::new(nvs_part.clone(), "parking", true)?;
     let mut cfg = load_config(&nvs);
     println!(
-        "cau hinh version {} nguong {} giu {}s nhip {}s coi {}",
+        "cau hinh version {} nguong {} giu {}s nhip {}s coi {} lcd {}",
         cfg.version,
         cfg.distance_threshold_cm,
         cfg.servo_open_time_sec,
         cfg.heartbeat_interval_sec,
-        cfg.buzzer_enabled
+        cfg.buzzer_enabled,
+        cfg.lcd_enabled
     );
 
     let mut trig = PinDriver::output(p.pins.gpio13)?;
@@ -539,7 +546,7 @@ fn main() -> Result<(), EspError> {
             wait_until = None;
         }
         let key = format!("{lcd_line1}|{lcd_line2}");
-        if key != lcd_shown {
+        if cfg.lcd_enabled && key != lcd_shown {
             paint(&mut lcd, &lcd_line1, &lcd_line2);
             lcd_shown = key;
             println!("lcd {lcd_line1} / {lcd_line2}");

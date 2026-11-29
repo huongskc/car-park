@@ -199,6 +199,9 @@ def jpeg_bytes(frame: np.ndarray) -> bytes:
 def health():
     return {'status': 'ok', 'camera_ready': live_camera.frame() is not None}
 
+@app.get('/test')
+def test_page():
+    return FileResponse(BASE_DIR / 'test.html')
 
 YOLO_MODEL = os.getenv('YOLO_MODEL', 'models/license_plate.pt').split('#')[0].strip()
 YOLO_CONF = float(os.getenv('YOLO_CONF', '0.15').split('#')[0].strip())
